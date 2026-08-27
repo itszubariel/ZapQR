@@ -498,7 +498,15 @@ async function decodeFromImage(file: File): Promise<string> {
 }
 
 function showScanModal(text: string) {
-  const isUrl = /^https?:\/\//i.test(text);
+  const trimmedText = text.trim();
+  const urlPattern = /^(https?:\/\/|www\.|[a-zA-Z0-9-]+\.[a-zA-Z]{2,})/i;
+  const isUrl = urlPattern.test(trimmedText);
+
+  let urlToOpen = trimmedText;
+  if (isUrl && !/^https?:\/\//i.test(trimmedText)) {
+    urlToOpen = "https://" + trimmedText;
+  }
+
   const screen = document.getElementById("scanner-screen");
   if (!screen) return;
 
@@ -513,7 +521,7 @@ function showScanModal(text: string) {
         </svg>
         Code Scanned
       </div>
-      <div class="scan-modal-value">${escapeHtml(text)}</div>
+      <div class="scan-modal-value">${escapeHtml(trimmedText)}</div>
       <div class="scan-modal-actions">
         ${
           isUrl
@@ -543,13 +551,13 @@ function showScanModal(text: string) {
   };
 
   document.getElementById("modal-copy")!.onclick = () => {
-    navigator.clipboard.writeText(text);
+    navigator.clipboard.writeText(trimmedText);
     showToast("Copied to clipboard");
   };
 
   if (isUrl) {
     document.getElementById("modal-open")!.onclick = () => {
-      window.open(text, "_blank", "noopener");
+      window.open(urlToOpen, "_blank", "noopener");
     };
   }
 }
