@@ -4,6 +4,16 @@ All notable changes to ZapQR will be documented here.
 
 ---
 
+## [1.2.1] - 2026-08-27
+
+### Scanner
+
+- Enhanced URL detection logic to be more robust
+- Improved link normalization to support domains without http:// prefixes
+- Added automatic trimming of whitespace from scanned content
+
+---
+
 ## [1.2.0] - 2026-08-22
 
 ### Scanner
