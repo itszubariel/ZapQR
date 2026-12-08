@@ -16,6 +16,8 @@ export interface Template {
 
 const escapeWifi = (s: string) => s.replace(/[\\;,:"]/g, "\\$&");
 
+const escapeVCard = (s: string) => s.replace(/[\\;,]/g, "\\$&");
+
 export const templates: Template[] = [
   {
     id: "text",
@@ -119,10 +121,16 @@ export const templates: Template[] = [
     ],
     placeholder: "Contact name",
     generate: (v) => {
-      const lines = ["BEGIN:VCARD", "VERSION:3.0", `FN:${v.name || ""}`];
-      if (v.phone) lines.push(`TEL:${v.phone}`);
-      if (v.email) lines.push(`EMAIL:${v.email}`);
-      if (v.org) lines.push(`ORG:${v.org}`);
+      const name = escapeVCard(v.name || "");
+      const lines = [
+        "BEGIN:VCARD",
+        "VERSION:3.0",
+        `N:;${name};;;`,
+        `FN:${name}`,
+      ];
+      if (v.phone) lines.push(`TEL:${escapeVCard(v.phone)}`);
+      if (v.email) lines.push(`EMAIL:${escapeVCard(v.email)}`);
+      if (v.org) lines.push(`ORG:${escapeVCard(v.org)}`);
       lines.push("END:VCARD");
       return lines.join("\n");
     },
