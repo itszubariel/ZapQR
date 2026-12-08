@@ -543,6 +543,27 @@ async function decodeFromImage(file: File): Promise<string> {
   throw new Error("No QR code found in image");
 }
 
+function getAction(text: string): { label: string; url: string } | null {
+  const sms = text.match(/^smsto:([^:]*):?([\s\S]*)$/i);
+  if (sms) {
+    const body = sms[2] ? `?body=${encodeURIComponent(sms[2])}` : "";
+    return { label: "Send SMS", url: `sms:${sms[1]}${body}` };
+  }
+  if (/^sms:/i.test(text)) return { label: "Send SMS", url: text };
+  if (/^tel:/i.test(text)) return { label: "Call", url: text };
+  if (/^mailto:/i.test(text)) return { label: "Write Email", url: text };
+  return null;
+}
+
+function getWifiPassword(text: string): string | null {
+  if (!/^wifi:/i.test(text)) return null;
+  const field = text
+    .slice(5)
+    .match(/(?:\\.|[^\\;])+/g)
+    ?.find((f) => f.startsWith("P:"));
+  return field ? field.slice(2).replace(/\\(.)/g, "$1") || null : null;
+}
+
 function showScanModal(text: string) {
   const trimmedText = text.trim();
   const urlPattern = /^(https?:\/\/|www\.|[a-zA-Z0-9-]+\.[a-zA-Z]{2,})/i;
@@ -552,6 +573,9 @@ function showScanModal(text: string) {
   if (isUrl && !/^https?:\/\//i.test(trimmedText)) {
     urlToOpen = "https://" + trimmedText;
   }
+
+  const action = getAction(trimmedText);
+  const wifiPassword = getWifiPassword(trimmedText);
 
   const screen = document.getElementById("scanner-screen");
   if (!screen) return;
@@ -572,6 +596,16 @@ function showScanModal(text: string) {
         ${
           isUrl
             ? `<button class="scan-modal-btn primary" id="modal-open">Open Link</button>`
+            : ""
+        }
+        ${
+          action
+            ? `<button class="scan-modal-btn primary" id="modal-action">${action.label}</button>`
+            : ""
+        }
+        ${
+          wifiPassword
+            ? `<button class="scan-modal-btn primary" id="modal-password">Copy Password</button>`
             : ""
         }
         <button class="scan-modal-btn" id="modal-copy">Copy</button>
@@ -600,6 +634,19 @@ function showScanModal(text: string) {
     navigator.clipboard.writeText(trimmedText);
     showToast("Copied to clipboard");
   };
+
+  if (action) {
+    document.getElementById("modal-action")!.onclick = () => {
+      window.location.href = action.url;
+    };
+  }
+
+  if (wifiPassword) {
+    document.getElementById("modal-password")!.onclick = () => {
+      navigator.clipboard.writeText(wifiPassword);
+      showToast("Password copied");
+    };
+  }
 
   if (isUrl) {
     document.getElementById("modal-open")!.onclick = () => {
