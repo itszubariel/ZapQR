@@ -19,7 +19,7 @@ ZapQR does not collect, store, or transmit any personal data. All QR scanning is
 ## Tech Stack
 
 - [Vite](https://vitejs.dev/) + [TypeScript](https://www.typescriptlang.org/)
-- [html5-qrcode](https://github.com/mebjas/html5-qrcode): camera-based QR scanning
+- [zxing-wasm](https://github.com/Sec-ant/zxing-wasm): QR decoding (ZXing-C++ compiled to WebAssembly)
 - [qrcode](https://github.com/soldair/node-qrcode): QR code generation
 - [vite-plugin-pwa](https://github.com/vite-pwa/vite-plugin-pwa): PWA support
 - [Capacitor](https://capacitorjs.com/): native Android wrapper
@@ -41,7 +41,7 @@ npm run preview
 ## Android (APK)
 
 ```bash
-./build-apk.sh
+./build.sh
 ```
 
 The APK will be output to `apk/ZapQR-v1.2.1.apk`.
