@@ -256,29 +256,13 @@ nav {
 }
 
 #qr-reader video {
-  object-fit: cover;
-}
-
-#qr-reader video {
   position: absolute;
   top: 0;
   left: 0;
-  width: 100% !important;
-  height: 100% !important;
-  object-fit: cover !important;
-  border-radius: var(--radius-lg) !important;
-}
-
-.viewfinder-wrap img[alt="Info icon"],
-.viewfinder-wrap span,
-#qr-reader__dashboard {
-  display: none !important;
-}
-
-#qr-shaded-region {
-  background: none !important;
-  border: none !important;
-  box-shadow: none !important;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  border-radius: var(--radius-lg);
 }
 
 .scanner-loading-overlay {
