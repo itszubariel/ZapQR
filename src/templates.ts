@@ -14,6 +14,8 @@ export interface Template {
   placeholder: string;
 }
 
+const escapeWifi = (s: string) => s.replace(/[\\;,:"]/g, "\\$&");
+
 export const templates: Template[] = [
   {
     id: "text",
@@ -83,7 +85,7 @@ export const templates: Template[] = [
       const ssid = v.ssid || "";
       const pass = v.password || "";
       const enc = v.encryption || "WPA";
-      return `WIFI:T:${enc};S:${ssid};P:${pass};;`;
+      return `WIFI:T:${enc};S:${escapeWifi(ssid)};P:${escapeWifi(pass)};;`;
     },
   },
   {
