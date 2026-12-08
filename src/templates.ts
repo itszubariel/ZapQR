@@ -180,7 +180,7 @@ export const templates: Template[] = [
     placeholder: "Phone number",
     generate: (v) => {
       const phone = (v.phone || "").replace(/\s/g, "");
-      const msg = v.message ? `:${encodeURIComponent(v.message)}` : "";
+      const msg = v.message ? `:${v.message}` : "";
       return `smsto:${phone}${msg}`;
     },
   },
