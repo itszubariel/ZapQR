@@ -44,7 +44,7 @@ npm run preview
 ./build.sh
 ```
 
-The APK will be output to `apk/ZapQR-v1.2.1.apk`.
+The APK will be output to `apk/ZapQR-v1.3.0.apk`.
 
 ## License
 
