@@ -1,6 +1,23 @@
-import { Html5Qrcode } from "html5-qrcode";
+import {
+  prepareZXingModule,
+  readBarcodes,
+  type ReaderOptions,
+} from "zxing-wasm/reader";
+import wasmUrl from "zxing-wasm/reader/zxing_reader.wasm?url";
 
-let scanner: Html5Qrcode | null = null;
+prepareZXingModule({ overrides: { locateFile: () => wasmUrl } });
+
+const READER_OPTIONS: ReaderOptions = {
+  formats: ["QRCode", "MicroQRCode", "RMQRCode"],
+  tryHarder: true,
+  tryRotate: true,
+  tryInvert: true,
+  tryDownscale: true,
+  maxNumberOfSymbols: 1,
+};
+const MAX_FRAME_SIZE = 1440;
+const SCAN_INTERVAL_MS = 80;
+
 let scanned = false;
 let cameraReady = false;
 let readyTimeout: ReturnType<typeof setTimeout> | null = null;
@@ -13,24 +30,25 @@ let maxZoom = 1;
 let useCssZoom = false;
 let pinchStartDist = 0;
 let pinchStartZoom = 1;
-let fileScanner: Html5Qrcode | null = null;
+let paused = false;
+let loopRun = 0;
+let frameCanvas: HTMLCanvasElement | null = null;
 let fileScanning = false;
 
 export function pauseScanner() {
+  paused = true;
   scanned = false;
-  if (!scanner || !cameraReady) return;
-  try {
-    scanner.pause(true);
-  } catch {}
+  loopRun++;
+  videoEl?.pause();
 }
 
 export function resumeScanner() {
-  if (!scanner || !cameraReady) return false;
+  paused = false;
+  if (!videoEl || !cameraReady) return false;
   showOverlay(false);
-  try {
-    scanner.resume();
-  } catch {}
+  videoEl.play().catch(() => {});
   scanned = false;
+  startScanLoop();
   return true;
 }
 
@@ -39,15 +57,12 @@ export function stopScanner() {
   cameraReady = false;
   torchOn = false;
   zoomLevel = 1;
+  loopRun++;
   if (readyTimeout) {
     clearTimeout(readyTimeout);
     readyTimeout = null;
   }
-  if (!scanner) return;
-  try {
-    scanner.stop();
-  } catch {}
-  scanner = null;
+  videoStream?.getTracks().forEach((t) => t.stop());
   videoStream = null;
   videoEl = null;
 }
@@ -106,7 +121,6 @@ export function initScanner(container: HTMLElement) {
         Upload Image
       </button>
       <input type="file" id="qr-file-input" accept="image/*" hidden />
-      <div id="qr-file-reader" hidden></div>
       <div class="scan-footer">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" width="12" height="12">
           <rect x="3" y="11" width="18" height="11" rx="2" ry="2"/>
@@ -118,73 +132,132 @@ export function initScanner(container: HTMLElement) {
   `;
 
   cameraReady = false;
-  scanner = new Html5Qrcode("qr-reader");
+  paused = false;
   scanned = false;
   setupUploadButton();
+  startCamera().catch(showCameraError);
+}
 
-  scanner
-    .start(
-      { facingMode: "environment" },
-      { fps: 10, qrbox: { width: 250, height: 250 }, aspectRatio: 1 },
-      (decodedText) => {
-        if (scanned) return;
+async function startCamera() {
+  const stream = await navigator.mediaDevices.getUserMedia({
+    audio: false,
+    video: {
+      facingMode: "environment",
+      width: { ideal: 1920 },
+      height: { ideal: 1080 },
+    },
+  });
+
+  const video = document.createElement("video");
+  video.muted = true;
+  video.setAttribute("playsinline", "true");
+  video.setAttribute("webkit-playsinline", "true");
+  video.srcObject = stream;
+  document.getElementById("qr-reader")!.appendChild(video);
+
+  videoEl = video;
+  videoStream = stream;
+  enableContinuousFocus();
+  detectZoomRange();
+  setupTorchButton();
+  setupZoomButtons();
+  setupPinchZoom();
+
+  video.addEventListener(
+    "playing",
+    () => {
+      onCameraReady();
+      if (paused) video.pause();
+    },
+    { once: true },
+  );
+  video.play().catch(() => {});
+
+  readyTimeout = setTimeout(() => {
+    if (!cameraReady) onCameraReady();
+  }, 3000);
+
+  if (!paused) startScanLoop();
+}
+
+function showCameraError() {
+  showOverlay(false);
+  const controls = document.getElementById("scanner-controls");
+  if (controls) controls.style.display = "none";
+  const wrap = document.getElementById("vf-wrap")!;
+  wrap.innerHTML = `
+    <div class="cam-error">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8">
+        <path d="M10.5 5H5a2 2 0 0 0-2 2v10a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-3.5" />
+        <path d="M15 3h5v5" />
+        <path d="M10 14 3 7" />
+      </svg>
+      <div class="msg">No camera access</div>
+      <div class="sub">Allow camera permissions in your browser or device settings, then reload.</div>
+    </div>
+  `;
+  const state = document.getElementById("scan-state");
+  if (state) state.style.display = "none";
+}
+
+function enableContinuousFocus() {
+  const track = videoStream?.getVideoTracks()[0];
+  const caps = track?.getCapabilities?.() as any;
+  if (!caps?.focusMode?.includes("continuous")) return;
+  track!
+    .applyConstraints({ advanced: [{ focusMode: "continuous" } as any] })
+    .catch(() => {});
+}
+
+async function startScanLoop() {
+  const run = ++loopRun;
+  const detector = getNativeDetector();
+  while (run === loopRun) {
+    if (!scanned && videoEl && videoEl.readyState >= 2) {
+      const text = await decodeFrame(videoEl, detector);
+      if (run !== loopRun) return;
+      if (text && !scanned) {
         scanned = true;
-        showScanModal(decodedText);
-        addToHistory(decodedText, "scan");
-      },
-      () => {},
-    )
-    .then(() => {
-      const video = document.querySelector(
-        "#qr-reader video",
-      ) as HTMLVideoElement | null;
-      if (!video) {
-        onCameraReady();
-        return;
+        showScanModal(text);
+        addToHistory(text, "scan");
       }
+    }
+    await new Promise((r) => setTimeout(r, SCAN_INTERVAL_MS));
+  }
+}
 
-      video.muted = true;
-      video.setAttribute("playsinline", "true");
-      video.setAttribute("webkit-playsinline", "true");
+async function decodeFrame(
+  video: HTMLVideoElement,
+  detector: any,
+): Promise<string | null> {
+  const { videoWidth: w, videoHeight: h } = video;
+  if (!w || !h) return null;
+  const side = Math.min(w, h) / (useCssZoom ? zoomLevel : 1);
+  const size = Math.min(MAX_FRAME_SIZE, Math.round(side));
 
-      videoEl = video;
-      videoStream = video.srcObject as MediaStream;
-      detectZoomRange();
-      setupTorchButton();
-      setupZoomButtons();
-      setupPinchZoom();
+  frameCanvas ??= document.createElement("canvas");
+  if (frameCanvas.width !== size) {
+    frameCanvas.width = frameCanvas.height = size;
+  }
+  const ctx = frameCanvas.getContext("2d", { willReadFrequently: true });
+  if (!ctx) return null;
+  ctx.drawImage(
+    video,
+    (w - side) / 2,
+    (h - side) / 2,
+    side,
+    side,
+    0,
+    0,
+    size,
+    size,
+  );
 
-      if (video.readyState >= 3) {
-        onCameraReady();
-        return;
-      }
-
-      video.addEventListener("playing", () => onCameraReady(), { once: true });
-      video.play().catch(() => {});
-
-      readyTimeout = setTimeout(() => {
-        if (!cameraReady) onCameraReady();
-      }, 3000);
-    })
-    .catch(() => {
-      showOverlay(false);
-      const controls = document.getElementById("scanner-controls");
-      if (controls) controls.style.display = "none";
-      const wrap = document.getElementById("vf-wrap")!;
-      wrap.innerHTML = `
-        <div class="cam-error">
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8">
-            <path d="M10.5 5H5a2 2 0 0 0-2 2v10a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-3.5" />
-            <path d="M15 3h5v5" />
-            <path d="M10 14 3 7" />
-          </svg>
-          <div class="msg">No camera access</div>
-          <div class="sub">Allow camera permissions in your browser or device settings, then reload.</div>
-        </div>
-      `;
-      const state = document.getElementById("scan-state");
-      if (state) state.style.display = "none";
-    });
+  if (detector) {
+    const viaNative = await tryNativeDecode(detector, frameCanvas);
+    if (viaNative) return viaNative;
+  }
+  return tryDecode(ctx.getImageData(0, 0, size, size));
 }
 
 function onCameraReady() {
@@ -340,7 +413,6 @@ function setupUploadButton() {
 
 async function handleFileScan(file: File) {
   if (fileScanning) return;
-  if (!fileScanner) fileScanner = new Html5Qrcode("qr-file-reader");
   fileScanning = true;
   const state = document.getElementById("scan-state");
   if (state) state.textContent = "Decoding image…";
@@ -374,7 +446,6 @@ function loadImage(file: File): Promise<HTMLImageElement> {
 }
 
 interface DecodePass {
-  invert?: boolean;
   scale?: number;
   maxDim?: number;
   threshold?: number;
@@ -383,7 +454,7 @@ interface DecodePass {
 function renderVariant(
   img: HTMLImageElement,
   opts: DecodePass,
-): HTMLCanvasElement | null {
+): ImageData | null {
   const w = img.naturalWidth || img.width;
   const h = img.naturalHeight || img.height;
   if (!w || !h) return null;
@@ -392,41 +463,28 @@ function renderVariant(
   const c = document.createElement("canvas");
   c.width = Math.max(1, Math.round(w * scale));
   c.height = Math.max(1, Math.round(h * scale));
-  const needsPixels = !!opts.invert || opts.threshold != null;
-  const ctx = c.getContext("2d", { willReadFrequently: needsPixels });
+  const ctx = c.getContext("2d", { willReadFrequently: true });
   if (!ctx) return null;
   ctx.fillStyle = "#ffffff";
   ctx.fillRect(0, 0, c.width, c.height);
   ctx.drawImage(img, 0, 0, c.width, c.height);
-  if (!needsPixels) return c;
   const data = ctx.getImageData(0, 0, c.width, c.height);
-  const d = data.data;
   const t = opts.threshold;
+  if (t == null) return data;
+  const d = data.data;
   for (let i = 0; i < d.length; i += 4) {
-    let v = 0.299 * d[i] + 0.587 * d[i + 1] + 0.114 * d[i + 2];
-    if (t != null) v = v >= t ? 255 : 0;
-    if (opts.invert) v = 255 - v;
-    d[i] = d[i + 1] = d[i + 2] = v;
-    d[i + 3] = 255;
+    const v = 0.299 * d[i] + 0.587 * d[i + 1] + 0.114 * d[i + 2];
+    d[i] = d[i + 1] = d[i + 2] = v >= t ? 255 : 0;
   }
-  ctx.putImageData(data, 0, 0);
-  return c;
+  return data;
 }
 
-function canvasToFile(c: HTMLCanvasElement): Promise<File> {
-  return new Promise((resolve, reject) =>
-    c.toBlob((blob) => {
-      if (blob) resolve(new File([blob], "qr.png", { type: "image/png" }));
-      else reject(new Error("Canvas encode failed"));
-    }, "image/png"),
-  );
-}
-
-async function tryDecode(f: File): Promise<string | null> {
-  if (!fileScanner) return null;
+async function tryDecode(source: Blob | ImageData): Promise<string | null> {
   try {
-    return await fileScanner.scanFile(f, false);
-  } catch {
+    const results = await readBarcodes(source, READER_OPTIONS);
+    return results.find((r) => r.isValid && r.text)?.text ?? null;
+  } catch (err) {
+    console.warn("QR decode failed", err);
     return null;
   }
 }
@@ -456,42 +514,30 @@ async function tryNativeDecode(
 }
 
 async function decodeFromImage(file: File): Promise<string> {
+  const img = await loadImage(file);
   const detector = getNativeDetector();
   if (detector) {
-    const nativeImg = await loadImage(file);
-    const viaNative = await tryNativeDecode(detector, nativeImg);
+    const viaNative = await tryNativeDecode(detector, img);
     if (viaNative) return viaNative;
   }
 
   const direct = await tryDecode(file);
   if (direct) return direct;
 
-  const img = await loadImage(file);
-  const biggest = Math.max(img.naturalWidth, img.naturalHeight);
-
   const passes: DecodePass[] = [
-    { threshold: 160 },
     { maxDim: 1600 },
+    { maxDim: 800 },
     { maxDim: 320 },
-    { invert: true },
-    { invert: true, maxDim: 320 },
-    { scale: 2, threshold: 160 },
-    { scale: 3, threshold: 160 },
-    { scale: 3, threshold: 160, invert: true },
+    { maxDim: 1600, threshold: 160 },
   ];
-  if (biggest < 400) {
+  if (Math.max(img.naturalWidth, img.naturalHeight) < 400) {
     passes.push({ scale: 3 });
-    passes.push({ invert: true, scale: 3 });
   }
 
   for (const pass of passes) {
-    const canvas = renderVariant(img, pass);
-    if (!canvas) continue;
-    if (detector) {
-      const viaNative = await tryNativeDecode(detector, canvas);
-      if (viaNative) return viaNative;
-    }
-    const text = await tryDecode(await canvasToFile(canvas));
+    const data = renderVariant(img, pass);
+    if (!data) continue;
+    const text = await tryDecode(data);
     if (text) return text;
   }
   throw new Error("No QR code found in image");
