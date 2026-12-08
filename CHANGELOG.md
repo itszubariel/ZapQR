@@ -4,6 +4,25 @@ All notable changes to ZapQR will be documented here.
 
 ---
 
+## [1.3.0] - 2026-12-08
+
+### Scanner
+
+- Replaced html5-qrcode with zxing-wasm (ZXing-C++) for far more reliable decoding
+- Scans the whole viewfinder at camera resolution instead of a small downscaled box
+- Reads light-on-dark, Micro QR and rMQR codes
+- Continuous autofocus where the device supports it
+- Zoom now applies to scanning on devices without hardware zoom
+- Added Call, Send SMS, Write Email and Copy Password actions for matching codes
+
+### Generator
+
+- Fixed WiFi codes breaking on special characters in the network name or password
+- Fixed SMS messages showing %20 instead of spaces
+- Fixed contact codes missing the name field and not escaping special characters
+
+---
+
 ## [1.2.1] - 2026-08-27
 
 ### Scanner
